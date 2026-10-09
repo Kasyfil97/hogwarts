@@ -8,24 +8,10 @@ Data read (schema ``public``): ``schema_tables`` (+ ``schema_tables_bm25`` /
 """
 from __future__ import annotations
 
-import re
-
-TOKEN_RE = re.compile(r"[a-z0-9]+")
+from .fusion import sparse_literal
 
 # process-wide catalog cache (read-only schema); (known_tables:set, table_columns:dict)
 _CATALOG_CACHE = None
-
-
-def _sparse_literal(text: str, vocab: dict, dim: int) -> str | None:
-    counts: dict[int, int] = {}
-    for t in TOKEN_RE.findall(text.lower()):
-        j = vocab.get(t)
-        if j:
-            counts[j] = counts.get(j, 0) + 1
-    if not counts:
-        return None
-    body = ",".join(f"{i}:{v}" for i, v in sorted(counts.items()))
-    return "{" + body + "}/" + str(dim)
 
 
 def search_schema_tables(query: str, conn, k: int = 5, max_cols_chars: int = 600):
@@ -36,7 +22,7 @@ def search_schema_tables(query: str, conn, k: int = 5, max_cols_chars: int = 600
     dim = int(cur.fetchone()[0])
     cur.execute("SELECT token, idx FROM schema_tables_bm25")
     vocab = dict(cur.fetchall())
-    lit = _sparse_literal(query, vocab, dim)
+    lit = sparse_literal(query, vocab, dim)
     if not lit:
         return []
     cur.execute(

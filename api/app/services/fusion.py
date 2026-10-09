@@ -30,6 +30,11 @@ def sparse_literal(text: str, vocab: dict, dim: int) -> str | None:
     return "{" + body + "}/" + str(dim)
 
 
+def qvec_literal(qvec) -> str:
+    """Dense query vector as a pgvector ``vector`` literal."""
+    return "[" + ",".join(f"{x:.8f}" for x in qvec) + "]"
+
+
 def zscore_fuse(dense: dict, sparse: dict, *, w_dense=W_DENSE, w_sparse=W_SPARSE):
     """z-score fuse over the union of candidate pools → [{id,fused,dense,sparse}] best-first."""
     def stats(d):

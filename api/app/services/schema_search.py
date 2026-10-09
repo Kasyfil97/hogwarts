@@ -11,13 +11,9 @@ from psycopg2 import sql
 
 from ..errors import DependencyUnavailable, RetrievalError
 from ..logging_config import get_logger
-from .fusion import POOL, sparse_literal, zscore_fuse
+from .fusion import POOL, qvec_literal, sparse_literal, zscore_fuse
 
 log = get_logger("services.schema_search")
-
-
-def _qvec_literal(qvec) -> str:
-    return "[" + ",".join(f"{x:.8f}" for x in qvec) + "]"
 
 
 def _embed(query, embed_client):
@@ -52,7 +48,7 @@ def _sparse_candidates(cur, table, lit, limit, where="", params=()):
 
 
 def _dense_candidates(cur, table, qvec, limit, where="", params=()):
-    dvec = _qvec_literal(qvec)
+    dvec = qvec_literal(qvec)
     query = sql.SQL(
         "SELECT id, (1 - (dense <=> %s::vector)) AS s FROM {table} "
         "WHERE dense IS NOT NULL {where} "

@@ -135,28 +135,8 @@ class BedrockSession:
         Off by default (``allow_mantle=False``); uses a bearer/SigV4-signed OpenAI
         endpoint, a different auth path than the federated session.
         """
-        from botocore.auth import SigV4Auth
-        from botocore.awsrequest import AWSRequest
-        from botocore.credentials import Credentials
-
-        creds = self.target_creds
-        mantle_url = f"https://bedrock-mantle.{self.region}.api.aws/v1/chat/completions"
-        # Mantle wants the model id inside the body too.
-        payload = json.loads(body)
-        payload["model"] = self.model_id
-        data = json.dumps(payload)
-
-        aws_request = AWSRequest(
-            method="POST", url=mantle_url, data=data,
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-        )
-        SigV4Auth(
-            Credentials(creds["AccessKeyId"], creds["SecretAccessKey"],
-                        creds["SessionToken"]),
-            "bedrock", self.region,
-        ).add_auth(aws_request)
-        resp = requests.post(mantle_url, headers=dict(aws_request.headers),
-                             data=data, timeout=60)
+        resp = _mantle_post(self.target_creds, self.region, self.model_id,
+                            json.loads(body))
         resp.raise_for_status()
         rb = resp.json()
         if "choices" in rb and rb["choices"]:
@@ -340,37 +320,33 @@ def _invoke_standard(bedrock_session: BedrockSession, messages: list) -> str | N
     return None
 
 
-def _invoke_mantle(bedrock_session: BedrockSession, messages: list) -> str | None:
+def _mantle_post(creds, region, model_id, payload):
+    """SigV4-sign and POST an OpenAI-style body to the Bedrock Mantle endpoint."""
     from botocore.auth import SigV4Auth
     from botocore.awsrequest import AWSRequest
     from botocore.credentials import Credentials
 
-    region = bedrock_session.region
-    creds = bedrock_session.target_creds
     mantle_url = f"https://bedrock-mantle.{region}.api.aws/v1/chat/completions"
-
-    body = json.dumps({
-        "model": bedrock_session.model_id,
-        "messages": messages,
-        "max_tokens": 512,
-        "temperature": 0.7,
-    })
+    data = json.dumps({**payload, "model": model_id})  # Mantle wants model in body
     aws_request = AWSRequest(
-        method="POST",
-        url=mantle_url,
-        data=body,
+        method="POST", url=mantle_url, data=data,
         headers={"Content-Type": "application/json", "Accept": "application/json"},
     )
     SigV4Auth(
-        Credentials(creds["AccessKeyId"], creds["SecretAccessKey"], creds["SessionToken"]),
-        "bedrock",
-        region,
+        Credentials(creds["AccessKeyId"], creds["SecretAccessKey"],
+                    creds["SessionToken"]),
+        "bedrock", region,
     ).add_auth(aws_request)
+    return requests.post(mantle_url, headers=dict(aws_request.headers),
+                         data=data, timeout=60)
 
+
+def _invoke_mantle(bedrock_session: BedrockSession, messages: list) -> str | None:
     try:
-        resp = requests.post(
-            mantle_url, headers=dict(aws_request.headers), data=body, timeout=60
-        )
+        resp = _mantle_post(bedrock_session.target_creds, bedrock_session.region,
+                            bedrock_session.model_id,
+                            {"messages": messages, "max_tokens": 512,
+                             "temperature": 0.7})
         if resp.status_code == 200:
             return resp.json()["choices"][0]["message"]["content"]
         print(f"❌ [Mantle] HTTP {resp.status_code}: {resp.text[:300]}")

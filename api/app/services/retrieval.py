@@ -15,7 +15,7 @@ from psycopg2 import sql
 
 from ..errors import DependencyUnavailable, RetrievalError
 from ..logging_config import get_logger
-from .fusion import POOL, sparse_literal, zscore_fuse
+from .fusion import POOL, qvec_literal, sparse_literal, zscore_fuse
 
 log = get_logger("services.retrieval")
 
@@ -44,7 +44,7 @@ def _sparse_candidates(cur, lit, limit):
 
 
 def _dense_candidates(cur, qvec, limit):
-    dvec = "[" + ",".join(f"{x:.8f}" for x in qvec) + "]"
+    dvec = qvec_literal(qvec)
     cur.execute(
         "SELECT issue_key, max(1 - (dense <=> %s::vector)) AS s "
         "FROM era_corpus_qvec GROUP BY issue_key ORDER BY s DESC LIMIT %s",
