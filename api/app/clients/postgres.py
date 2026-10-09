@@ -57,8 +57,8 @@ class PGPool:
             if conn is not None:
                 try:
                     conn.rollback()  # never leak an open txn back to the pool
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("rollback on release failed: %s", type(exc).__name__)
                 self._pool.putconn(conn)
 
     def ping(self) -> bool:
@@ -74,5 +74,5 @@ class PGPool:
     def close(self) -> None:
         try:
             self._pool.closeall()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("pool close failed: %s", type(exc).__name__)

@@ -147,8 +147,8 @@ class BedrockClient:
             payload = json.loads(base64.urlsafe_b64decode(
                 token.split(".")[1] + "=="))
             log.info("Entra token OK aud=%s", payload.get("aud"))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Entra token payload not decodable: %s", type(exc).__name__)
         return token
 
     def _assume_bridge_role(self, token: str) -> dict:

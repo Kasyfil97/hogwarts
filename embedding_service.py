@@ -17,7 +17,7 @@ except ImportError:
     pass
 
 
-EMBED_URL = os.getenv("EMBED_URL", "http://10.213.191.187:8001/v1/embeddings")
+EMBED_URL = os.getenv("EMBED_URL", "")  # wajib via env/.env
 EMBED_TOKEN = os.getenv("EMBED_TOKEN", "")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "/data/bge-m3")
 EMBED_DIM = int(os.getenv("EMBED_DIM", "1024"))
@@ -38,7 +38,7 @@ def pg_config(readonly=False):  # noqa: ARG001 — readonly kept for call-site c
         "port": int(os.getenv("PG_PORT", "5433")),
         "dbname": os.getenv("PG_DBNAME", "postgres"),
         "user": os.getenv("PG_USER", "postgres"),
-        "password": os.getenv("PG_PASSWORD", "postgres"),
+        "password": os.getenv("PG_PASSWORD", ""),
     }
     kb_schema = os.getenv("PG_KB_SCHEMA", "").strip()
     if kb_schema and kb_schema != "public":
@@ -65,7 +65,6 @@ def embed(texts, batch_size=64, max_retries=4, timeout=60):
     for start in range(0, len(texts), batch_size):
         chunk = [t if (t and t.strip()) else " " for t in texts[start:start + batch_size]]
         payload = {"model": EMBED_MODEL, "input": chunk}
-        last_err = None
         for attempt in range(max_retries):
             try:
                 resp = requests.post(EMBED_URL, headers=headers, json=payload,
@@ -76,7 +75,6 @@ def embed(texts, batch_size=64, max_retries=4, timeout=60):
                 out.extend(d["embedding"] for d in data)
                 break
             except Exception as exc:  # noqa: BLE001
-                last_err = exc
                 if attempt == max_retries - 1:
                     raise RuntimeError(
                         f"embed failed for batch at {start}: {exc}") from exc

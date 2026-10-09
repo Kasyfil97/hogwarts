@@ -35,7 +35,8 @@ def shutdown_stage_executor() -> None:
 
 def run_stage(name, fn, *, timeout, retries, backoff):
     """Run ``fn`` with a timeout + transient-retry. Raises an AgenticError on failure."""
-    assert _STAGE_EXEC is not None, "stage executor not initialized"
+    if _STAGE_EXEC is None:
+        raise RuntimeError("stage executor not initialized")
     last = None
     for attempt in range(retries + 1):
         fut = _STAGE_EXEC.submit(fn)

@@ -3,6 +3,7 @@ exception handlers that turn the error taxonomy into uniform JSON responses.
 """
 from __future__ import annotations
 
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -21,6 +22,7 @@ from .routers import health as health_router
 from .routers import pipeline as pipeline_router
 
 log = get_logger("main")
+_RID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 @asynccontextmanager
@@ -57,12 +59,11 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def request_id_mw(request: Request, call_next):
-        rid = request.headers.get("X-Request-ID") or new_request_id()
+        rid = request.headers.get("X-Request-ID", "")
+        if not _RID_RE.fullmatch(rid):   # never echo/log untrusted header content
+            rid = new_request_id()
         set_request_id(rid)
-        try:
-            response = await call_next(request)
-        finally:
-            pass
+        response = await call_next(request)
         response.headers["X-Request-ID"] = rid
         return response
 

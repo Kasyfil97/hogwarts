@@ -17,7 +17,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from .errors import AgenticError
-from .logging_config import set_request_id
+from .logging_config import get_logger, set_request_id
+
+log = get_logger("response")
 
 # WIB (Asia/Jakarta) — response timestamps are rendered at UTC+7.
 WIB = timezone(timedelta(hours=7))
@@ -58,9 +60,11 @@ async def run_operation(request_id: str, fn: Callable, *args) -> dict:
         result = await asyncio.get_running_loop().run_in_executor(None, _blocking)
         code, rc, msg = 200, "succeeded", None
     except AgenticError as e:
-        result, code, rc, msg = None, e.http_status, e.code, e.message
-    except Exception as e:  # noqa: BLE001
-        result, code, rc, msg = None, 500, "internal_error", str(e)
+        log.warning("operation failed: %s: %s", e.code, e.message)
+        result, code, rc, msg = None, e.http_status, e.code, e.client_message
+    except Exception:  # noqa: BLE001
+        log.exception("operation crashed")
+        result, code, rc, msg = None, 500, "internal_error", "internal server error"
     return envelope(status_code=code, response_code=rc, error_message=msg,
                     request_id=request_id, started_at=started,
                     finished_at=time.time(), result=result)

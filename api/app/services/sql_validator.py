@@ -10,7 +10,10 @@ from __future__ import annotations
 import sqlglot
 from sqlglot import exp
 
+from ..logging_config import get_logger
 from .schema import load_catalog
+
+log = get_logger("services.sql_validator")
 
 DDL_DML = (exp.Insert, exp.Update, exp.Delete, exp.Create, exp.Drop, exp.Alter,
            exp.Merge, exp.TruncateTable)
@@ -84,8 +87,8 @@ def validate_sql(sql: str, dialect: str = "spark", conn=None) -> dict:
                 known_cols |= table_columns.get(t, set())
             if any(t in table_columns for t in tables):
                 rep["unknown_columns"] = sorted(c for c in columns if c not in known_cols)
-        except Exception:  # noqa: BLE001 — catalog check is best-effort
-            pass
+        except Exception as exc:  # noqa: BLE001 — catalog check is best-effort
+            log.debug("catalog cross-check skipped: %s", type(exc).__name__)
 
     if not rep["read_only"]:
         rep["lint"].append("BUKAN read-only (ada DDL/DML)")

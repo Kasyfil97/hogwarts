@@ -14,7 +14,7 @@ WORKDIR /app
 
 # deps first (cached until requirements.txt changes)
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install -r requirements.txt
 
 # app source (relative-imported package `app` → run as app.main:app)
 COPY app ./app

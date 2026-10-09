@@ -11,6 +11,8 @@ Abstention gate: ``conf_sparse`` (raw enriched-BM25 of the top-1 ticket) ≥ thr
 """
 from __future__ import annotations
 
+from psycopg2 import sql
+
 from ..errors import DependencyUnavailable, RetrievalError
 from ..logging_config import get_logger
 from .fusion import POOL, sparse_literal, zscore_fuse
@@ -53,8 +55,9 @@ def _dense_candidates(cur, qvec, limit):
 def _fetch_tickets(cur, keys):
     if not keys:
         return []
-    cols = ", ".join(CONTEXT_COLUMNS)
-    cur.execute(f"SELECT {cols} FROM era_corpus WHERE id = ANY(%s)", (keys,))
+    query = sql.SQL("SELECT {} FROM era_corpus WHERE id = ANY(%s)").format(
+        sql.SQL(", ").join(sql.Identifier(c) for c in CONTEXT_COLUMNS))
+    cur.execute(query, (keys,))
     by_id = {}
     for row in cur.fetchall():
         rec = dict(zip(CONTEXT_COLUMNS, row))
@@ -88,8 +91,6 @@ def retrieve_gated(question, pool, embed_client, k=5, threshold=38.0):
                 [{"id": i, "fused": s, "dense": None, "sparse": s}
                  for i, s in sorted(sparse.items(), key=lambda kv: -kv[1])[:k]]
             hits = hits[:max(k, 1)] if qvec is None else hits[:POOL]
-            keys = [h["id"] for h in hits][: max(k, 1)] if qvec is None else \
-                [h["id"] for h in hits]
             by_id = _fetch_tickets(cur, [h["id"] for h in hits])
     except DependencyUnavailable:
         raise

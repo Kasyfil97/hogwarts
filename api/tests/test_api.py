@@ -68,7 +68,8 @@ def test_failed_on_critical_retrieval(client):
     body = r.json()
     assert body["status_code"] == 503
     assert body["response_code"] == "retrieval_error"
-    assert body["error_message"] == "pg down"
+    assert body["error_message"] == "retrieval failed"   # upstream detail not leaked
+    assert "pg down" not in r.text
     assert body["data"]["result"] is None
 
 

@@ -7,6 +7,8 @@ embedding service is down. Column search can be scoped to one ``table_name``.
 """
 from __future__ import annotations
 
+from psycopg2 import sql
+
 from ..errors import DependencyUnavailable, RetrievalError
 from ..logging_config import get_logger
 from .fusion import POOL, sparse_literal, zscore_fuse
@@ -28,30 +30,35 @@ def _embed(query, embed_client):
 
 
 def _bm25(cur, meta_table, vocab_table):
-    cur.execute(f"SELECT value FROM {meta_table} WHERE key='dim'")
+    cur.execute(sql.SQL("SELECT value FROM {} WHERE key='dim'")
+                .format(sql.Identifier(meta_table)))
     dim = int(cur.fetchone()[0])
-    cur.execute(f"SELECT token, idx FROM {vocab_table}")
+    cur.execute(sql.SQL("SELECT token, idx FROM {}")
+                .format(sql.Identifier(vocab_table)))
     return dim, dict(cur.fetchall())
 
 
 def _sparse_candidates(cur, table, lit, limit, where="", params=()):
     if not lit:
         return {}
-    cur.execute(
-        f"SELECT id, -(sparse <#> %s::sparsevec) AS s FROM {table} "
-        f"WHERE sparse IS NOT NULL {where} "
-        f"ORDER BY sparse <#> %s::sparsevec LIMIT %s",
-        (lit, *params, lit, limit))
+    # ``table``/``where`` are internal constants; table goes through Identifier
+    query = sql.SQL(
+        "SELECT id, -(sparse <#> %s::sparsevec) AS s FROM {table} "
+        "WHERE sparse IS NOT NULL {where} "
+        "ORDER BY sparse <#> %s::sparsevec LIMIT %s"
+    ).format(table=sql.Identifier(table), where=sql.SQL(where))
+    cur.execute(query, (lit, *params, lit, limit))
     return {r[0]: float(r[1]) for r in cur.fetchall()}
 
 
 def _dense_candidates(cur, table, qvec, limit, where="", params=()):
     dvec = _qvec_literal(qvec)
-    cur.execute(
-        f"SELECT id, (1 - (dense <=> %s::vector)) AS s FROM {table} "
-        f"WHERE dense IS NOT NULL {where} "
-        f"ORDER BY dense <=> %s::vector LIMIT %s",
-        (dvec, *params, dvec, limit))
+    query = sql.SQL(
+        "SELECT id, (1 - (dense <=> %s::vector)) AS s FROM {table} "
+        "WHERE dense IS NOT NULL {where} "
+        "ORDER BY dense <=> %s::vector LIMIT %s"
+    ).format(table=sql.Identifier(table), where=sql.SQL(where))
+    cur.execute(query, (dvec, *params, dvec, limit))
     return {r[0]: float(r[1]) for r in cur.fetchall()}
 
 
@@ -68,7 +75,10 @@ def _rank(qvec, sparse, dense, k):
 def _fetch(cur, table, cols, ids):
     if not ids:
         return {}
-    cur.execute(f"SELECT id, {', '.join(cols)} FROM {table} WHERE id = ANY(%s)", (ids,))
+    query = sql.SQL("SELECT id, {cols} FROM {table} WHERE id = ANY(%s)").format(
+        cols=sql.SQL(", ").join(sql.Identifier(c) for c in cols),
+        table=sql.Identifier(table))
+    cur.execute(query, (ids,))
     return {r[0]: dict(zip(cols, r[1:])) for r in cur.fetchall()}
 
 

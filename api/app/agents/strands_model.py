@@ -69,9 +69,13 @@ def _repair_tool_pairs(messages):
         elif m.get("role") == "assistant" and m.get("tool_calls"):
             kept = [tc for tc in m["tool_calls"] if tc["id"] in result_ids]
             if kept:
-                nm = dict(m); nm["tool_calls"] = kept; repaired.append(nm)
+                nm = dict(m)
+                nm["tool_calls"] = kept
+                repaired.append(nm)
             elif m.get("content"):
-                nm = dict(m); nm.pop("tool_calls", None); repaired.append(nm)
+                nm = dict(m)
+                nm.pop("tool_calls", None)
+                repaired.append(nm)
         else:
             repaired.append(m)
     return repaired

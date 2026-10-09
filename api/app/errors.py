@@ -13,6 +13,10 @@ class AgenticError(Exception):
     code = "internal_error"
     http_status = 500
     retryable = False
+    # Safe text returned to clients. ``message`` (may contain upstream/DB detail) is
+    # for logs only, unless a subclass sets ``expose_message`` (client-safe messages).
+    public_message = "internal server error"
+    expose_message = False
 
     def __init__(self, message: str, *, stage: str | None = None,
                  retryable: bool | None = None, retry_after: int | None = None):
@@ -23,9 +27,13 @@ class AgenticError(Exception):
             self.retryable = retryable
         self.retry_after = retry_after
 
+    @property
+    def client_message(self) -> str:
+        return self.message if self.expose_message else self.public_message
+
     def to_body(self, request_id: str | None = None) -> dict:
         return {"error": {
-            "code": self.code, "message": self.message, "stage": self.stage,
+            "code": self.code, "message": self.client_message, "stage": self.stage,
             "request_id": request_id, "retryable": self.retryable,
         }}
 
@@ -33,16 +41,19 @@ class AgenticError(Exception):
 class BadRequestError(AgenticError):
     code = "bad_request"
     http_status = 400
+    expose_message = True
 
 
 class NotFoundError(AgenticError):
     code = "not_found"
     http_status = 404
+    expose_message = True
 
 
 class RetrievalError(AgenticError):
     """Critical retrieval failure (e.g. Postgres unavailable)."""
     code = "retrieval_error"
+    public_message = "retrieval failed"
     http_status = 503
     retryable = True
 
@@ -50,12 +61,14 @@ class RetrievalError(AgenticError):
 class PlannerError(AgenticError):
     """Planner agent produced nothing usable / model failed."""
     code = "planner_error"
+    public_message = "planner failed"
     http_status = 502
     retryable = True
 
 
 class SQLWriterError(AgenticError):
     code = "sql_writer_error"
+    public_message = "sql writer failed"
     http_status = 502
     retryable = True
 
@@ -63,18 +76,21 @@ class SQLWriterError(AgenticError):
 class UpstreamAuthError(AgenticError):
     """OIDC/STS/Entra or upstream 401/403 — not retryable without new creds."""
     code = "upstream_auth_error"
+    public_message = "upstream authentication failed"
     http_status = 502
     retryable = False
 
 
 class UpstreamRateLimited(AgenticError):
     code = "upstream_rate_limited"
+    public_message = "upstream rate limited"
     http_status = 429
     retryable = True
 
 
 class UpstreamTimeout(AgenticError):
     code = "upstream_timeout"
+    public_message = "upstream timeout"
     http_status = 504
     retryable = True
 
@@ -82,12 +98,14 @@ class UpstreamTimeout(AgenticError):
 class DependencyUnavailable(AgenticError):
     """A dependency (PG / embedding) is down."""
     code = "dependency_unavailable"
+    public_message = "dependency unavailable"
     http_status = 503
     retryable = True
 
 
 class JobTimeout(AgenticError):
     code = "job_timeout"
+    public_message = "job timed out"
     http_status = 504
     retryable = False
 

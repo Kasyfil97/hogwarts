@@ -8,7 +8,6 @@ import os
 import re
 import json
 import time
-import base64
 import requests
 import boto3
 from dotenv import load_dotenv
@@ -191,15 +190,13 @@ class BedrockSession:
             "client_id": os.getenv("AZURE_CLIENT_ID"),
             "client_secret": os.getenv("AZURE_CLIENT_SECRET"),
             "scope": f"{os.getenv('AZURE_CLIENT_ID')}/.default",
-        })
+        }, timeout=30)
         if resp.status_code != 200:
             print(f"❌ Entra token FAILED: {resp.json().get('error_description')}")
             return None
 
         access_token = resp.json()["access_token"]
-        parts = access_token.split(".")
-        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=="))
-        print(f"✅ Entra token OK  iss={payload.get('iss')}  aud={payload.get('aud')}")
+        print("✅ Entra token OK")
         return access_token
 
     def _assume_bridge_role(self, access_token):
@@ -387,8 +384,6 @@ def main():
     print("🔐 Bedrock Chat via OIDC Federation (No API Key)")
     print(f"   Model:  {os.getenv('BEDROCK_MODEL_ID', DEFAULT_MODEL_ID)}")
     print(f"   Region: {os.getenv('AWS_REGION', DEFAULT_REGION)}")
-    print(f"   Bridge: {os.getenv('AWS_ROLE_ARN_BRIDGE')}")
-    print(f"   Target: {os.getenv('AWS_ROLE_ARN_TARGET')}")
     print("=" * 60 + "\n")
 
     try:

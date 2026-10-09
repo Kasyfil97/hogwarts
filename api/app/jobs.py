@@ -73,11 +73,11 @@ class JobRunner:
             job.status = "failed"
             job.status_code = e.http_status
             job.error = e.to_body(job.request_id)["error"]
-            log.warning("job failed: %s", e.code)
-        except Exception as e:  # noqa: BLE001
+            log.warning("job failed: %s: %s", e.code, e.message)
+        except Exception:  # noqa: BLE001
             job.status = "failed"
             job.status_code = 500
-            job.error = {"code": "internal_error", "message": str(e),
+            job.error = {"code": "internal_error", "message": "internal server error",
                          "stage": None, "request_id": job.request_id,
                          "retryable": False}
             log.exception("job crashed")
