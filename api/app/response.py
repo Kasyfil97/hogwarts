@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from .errors import AgenticError
-from .logging_config import get_logger, set_request_id
+from .logging_config import get_logger, log_event, set_request_id
 
 log = get_logger("response")
 
@@ -65,6 +65,11 @@ async def run_operation(request_id: str, fn: Callable, *args) -> dict:
     except Exception:  # noqa: BLE001
         log.exception("operation crashed")
         result, code, rc, msg = None, 500, "internal_error", "internal server error"
+    finished = time.time()
+    # HTTP status is always 200 here; the real outcome lives in the envelope
+    log_event(log, "operation_done", op=fn.__name__, status_code=code,
+              response_code=rc, n_results=len(result) if isinstance(result, list) else None,
+              duration_ms=round((finished - started) * 1000, 1))
     return envelope(status_code=code, response_code=rc, error_message=msg,
                     request_id=request_id, started_at=started,
-                    finished_at=time.time(), result=result)
+                    finished_at=finished, result=result)

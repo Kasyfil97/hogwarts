@@ -33,10 +33,14 @@ class _JsonFormatter(logging.Formatter):
         payload = {
             "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
             "level": record.levelname,
+            "severity": record.levelname,   # Cloud Logging severity mapping
             "logger": record.name,
             "request_id": getattr(record, "request_id", "-"),
             "msg": record.getMessage(),
         }
+        fields = getattr(record, "fields", None)
+        if fields:
+            payload.update(fields)
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
         return json.dumps(payload, ensure_ascii=False)
@@ -61,3 +65,19 @@ def setup_logging(level: str = "INFO", json_logs: bool = False) -> None:
 
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
+
+
+def _clean(value):
+    # strip CR/LF so user-supplied text can't forge extra lines in plain-text logs
+    if isinstance(value, str):
+        return value.replace("\r", " ").replace("\n", " ")
+    return value
+
+
+def log_event(logger: logging.Logger, event: str, level: int = logging.INFO,
+              **fields) -> None:
+    """Structured log line: ``event k=v ...`` in plain mode; top-level keys in JSON."""
+    fields = {k: _clean(v) for k, v in fields.items()}
+    text = " ".join(f"{k}={v}" for k, v in fields.items())
+    logger.log(level, "%s %s", event, text,
+               extra={"fields": {"event": event, **fields}})

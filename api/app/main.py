@@ -3,6 +3,7 @@ exception handlers that turn the error taxonomy into uniform JSON responses.
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
 from contextlib import asynccontextmanager
@@ -14,14 +15,16 @@ from fastapi.responses import JSONResponse
 from .config import get_settings
 from .errors import AgenticError, DependencyUnavailable
 from .jobs import JobRunner
-from .logging_config import (get_logger, new_request_id, set_request_id,
-                             setup_logging)
+from .logging_config import (get_logger, log_event, new_request_id,
+                             set_request_id, setup_logging)
 from .pipeline import init_stage_executor, shutdown_stage_executor
 from .resources import Resources
 from .routers import health as health_router
 from .routers import pipeline as pipeline_router
 
 log = get_logger("main")
+access_log = get_logger("access")
+_QUIET_PATHS = {"/health", "/ready"}
 _RID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
@@ -57,15 +60,40 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(title="planner-api", version="0.1.0", lifespan=lifespan)
 
+    # guard: pipeline endpoint needs live resources (registered before request_id_mw
+    # so request_id_mw is outermost and the 503 still gets a request id + access log)
+    @app.middleware("http")
+    async def require_resources_mw(request: Request, call_next):
+        if request.url.path.startswith("/v1/") and \
+                getattr(request.app.state, "job_runner", None) is None:
+            from .logging_config import request_id_var
+            return JSONResponse(status_code=503, content={"error": {
+                "code": "dependency_unavailable",
+                "message": "service not ready (resources unavailable)",
+                "stage": "startup", "request_id": request_id_var.get(),
+                "retryable": True}})
+        return await call_next(request)
+
     @app.middleware("http")
     async def request_id_mw(request: Request, call_next):
         rid = request.headers.get("X-Request-ID", "")
         if not _RID_RE.fullmatch(rid):   # never echo/log untrusted header content
             rid = new_request_id()
         set_request_id(rid)
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = rid
-        return response
+        t0 = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            response.headers["X-Request-ID"] = rid
+            return response
+        finally:
+            # access log; health probes at DEBUG so they don't drown real traffic
+            path = request.url.path
+            log_event(access_log, "http_request",
+                      logging.DEBUG if path in _QUIET_PATHS else logging.INFO,
+                      method=request.method, path=path, status=status,
+                      duration_ms=round((time.perf_counter() - t0) * 1000, 1))
 
     @app.exception_handler(AgenticError)
     async def agentic_handler(request: Request, exc: AgenticError):
@@ -95,19 +123,6 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content={"error": {
             "code": "internal_error", "message": "internal server error",
             "stage": None, "request_id": rid, "retryable": False}})
-
-    # guard: pipeline endpoint needs live resources
-    @app.middleware("http")
-    async def require_resources_mw(request: Request, call_next):
-        if request.url.path.startswith("/v1/") and \
-                getattr(request.app.state, "job_runner", None) is None:
-            from .logging_config import request_id_var
-            return JSONResponse(status_code=503, content={"error": {
-                "code": "dependency_unavailable",
-                "message": "service not ready (resources unavailable)",
-                "stage": "startup", "request_id": request_id_var.get(),
-                "retryable": True}})
-        return await call_next(request)
 
     app.include_router(health_router.router)
     app.include_router(pipeline_router.router)

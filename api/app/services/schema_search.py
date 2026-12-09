@@ -10,7 +10,7 @@ from __future__ import annotations
 from psycopg2 import sql
 
 from ..errors import DependencyUnavailable, RetrievalError
-from ..logging_config import get_logger
+from ..logging_config import get_logger, log_event
 from .fusion import POOL, qvec_literal, sparse_literal, zscore_fuse
 
 log = get_logger("services.schema_search")
@@ -91,6 +91,14 @@ def _assemble(hits, rows):
     return out
 
 
+def _log_search(event, query, k, table_name, qvec, sparse, dense, result):
+    log_event(log, event, query=str(query)[:120], query_len=len(query), k=k,
+              table_name=table_name,
+              mode="hybrid" if qvec is not None else "sparse_only",
+              n_sparse=len(sparse), n_dense=len(dense), n_results=len(result),
+              top_score=round(result[0]["score"], 3) if result else None)
+
+
 _TABLE_COLS = ("table_name", "source_schema", "domain_tags", "n_columns",
                "table_description")
 _COLUMN_COLS = ("table_name", "field_name", "business_title", "data_type",
@@ -119,6 +127,7 @@ def semantic_search_tables(query, pool, embed_client, k=10):
     result = _assemble(hits, rows)
     for r in result:
         r["domain_tags"] = list(r.get("domain_tags") or [])
+    _log_search("search_tables", query, k, None, qvec, sparse, dense, result)
     return result
 
 
@@ -147,4 +156,6 @@ def semantic_search_columns(query, pool, embed_client, k=10, table_name=None):
         raise
     except Exception as exc:  # noqa: BLE001
         raise RetrievalError(f"column search failed: {exc}", stage="search_columns") from exc
-    return _assemble(hits, rows)
+    result = _assemble(hits, rows)
+    _log_search("search_columns", query, k, table_name, qvec, sparse, dense, result)
+    return result
