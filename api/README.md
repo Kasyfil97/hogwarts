@@ -89,7 +89,7 @@ per-stage, retry, kredensial Bedrock/OIDC, PG, embedding. `CONF_THRESHOLD=38` (g
 
 `Dockerfile` + `.dockerignore` ada di folder ini (`api/`). Build context = `api/`
 (dump 684 MB di `../dumps/` otomatis tidak ikut). Image: `python:3.12-slim`, non-root,
-uvicorn `app.main:app` di port `8000` (override via env `PORT`/`WORKERS`), plus
+uvicorn `app.main:app` di port `8061` (override via env `PORT`/`WORKERS`), plus
 HEALTHCHECK ke `/health`.
 
 **Postgres = Cloud SQL via Private IP.** Bukan `localhost`/docker-internal — set
@@ -99,15 +99,15 @@ sama, atau via VPC connector). Set `PG_SSLMODE=require` bila instance mewajibkan
 
 ```bash
 cd api
-docker build -t planner-api .
+docker build -t e-tutor-mage-search .
 
 # jalankan di host yang punya akses VPC ke Cloud SQL (private IP)
-docker run --rm -p 8100:8000 --env-file .env \
-  -e PG_HOST=10.0.0.3 -e PG_PORT=5432 \
+docker run --rm -p 8061:8061 --env-file .env \
+  -e PG_HOST=<cloud-sql-private-ip> -e PG_PORT=5432 \
   -e PG_SSLMODE=require \
-  planner-api
+  e-tutor-mage-search
 
-curl -s localhost:8100/health     # {"status":"ok",...}
+curl -s localhost:8061/health     # {"status":"ok",...}
 curl -s localhost:8100/ready      # ready|degraded|unavailable
 ```
 

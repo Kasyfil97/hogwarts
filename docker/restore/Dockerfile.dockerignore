@@ -1,0 +1,4 @@
+# whitelist: only what docker/restore/Dockerfile COPYs
+*
+!public_schema.dump
+!docker/restore/restore.sh

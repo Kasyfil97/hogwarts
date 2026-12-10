@@ -25,7 +25,7 @@ def bind_pool(pool) -> None:
 
 @tool
 def search_schema_tables(query: str) -> str:
-    """Cari tabel sumber data yang relevan dari katalog skema database BRI.
+    """Cari tabel sumber data yang relevan dari katalog skema database.
 
     Gunakan tool ini ketika tiket analis serupa tidak ada atau tidak relevan,
     untuk menemukan tabel & kolom nyata yang bisa dipakai menyusun rencana.

@@ -70,7 +70,7 @@ def build_prompt(goal, gate, schema_txt=""):
                  + (schema_txt or "(tidak ada)") +
                  "\n\nSusun rencana berbasis tabel kandidat di atas dan cantumkan "
                  "pertanyaan klarifikasi. Jika tak satupun tabel relevan (mis. di luar "
-                 "domain data BRI), TOLAK dengan sopan dan minta detail — jangan mengarang.")
+                 "domain data yang tersedia), TOLAK dengan sopan dan minta detail — jangan mengarang.")
     return header + body
 
 
