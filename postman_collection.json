@@ -1,0 +1,357 @@
+{
+  "info": {
+    "name": "Planner API Service",
+    "description": "FastAPI service untuk menghasilkan SQL dari natural language goal, dan semantic search schema.\n\n## Base URL\nSet variabel `base_url` sesuai environment (default: `http://localhost:8061`).\n\n## Request Tracking\nSemua endpoint `/v1/*` mendukung header opsional `X-Request-ID`. Jika tidak diberikan, server akan generate otomatis dan mengembalikannya di response header.\n\n## Response Envelope\nSemua endpoint `/v1/*` mengembalikan format seragam:\n```json\n{\n  \"status_code\": 200,\n  \"response_code\": \"succeeded|partial|<error_code>\",\n  \"error_message\": null,\n  \"data\": {\n    \"request_id\": \"...\",\n    \"started_at\": \"...\",\n    \"finished_at\": \"...\",\n    \"result\": \"...\"\n  }\n}\n```",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8061",
+      "type": "string",
+      "description": "Base URL service. Ganti sesuai environment (dev/staging/prod)."
+    }
+  ],
+  "item": [
+    {
+      "name": "Health & Readiness",
+      "description": "Endpoint probe untuk liveness dan readiness check. Tidak memerlukan autentikasi.",
+      "item": [
+        {
+          "name": "Liveness Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "Liveness probe. Mengembalikan status service dan uptime dalam detik.\n\nGunakan endpoint ini untuk memastikan service sudah berjalan."
+          },
+          "response": [
+            {
+              "name": "200 OK — Service Running",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status\": \"ok\",\n  \"version\": \"0.1.0\",\n  \"uptime_s\": 142.37\n}",
+              "_postman_previewlanguage": "json"
+            }
+          ]
+        },
+        {
+          "name": "Readiness Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ready",
+              "host": ["{{base_url}}"],
+              "path": ["ready"]
+            },
+            "description": "Readiness probe. Memeriksa ketersediaan semua dependency:\n- **postgres**: koneksi database (hard dependency — 503 jika down)\n- **embedding**: bge-m3 embedding service (soft — degradasi ke sparse search)\n- **bedrock**: AWS Bedrock via OIDC (soft — 503 jika down)\n\n**HTTP 200** jika ready/degraded, **HTTP 503** jika postgres down atau semua service unavailable."
+          },
+          "response": [
+            {
+              "name": "200 OK — Ready",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status\": \"ready\",\n  \"checks\": {\n    \"postgres\": true,\n    \"embedding\": true,\n    \"bedrock\": true\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "200 OK — Degraded (embedding down)",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status\": \"degraded\",\n  \"checks\": {\n    \"postgres\": true,\n    \"embedding\": false,\n    \"bedrock\": true\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "503 Service Unavailable — Postgres Down",
+              "status": "Service Unavailable",
+              "code": 503,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status\": \"unavailable\",\n  \"checks\": {\n    \"postgres\": false,\n    \"embedding\": false,\n    \"bedrock\": false\n  }\n}",
+              "_postman_previewlanguage": "json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pipeline",
+      "description": "Endpoint utama untuk menjalankan pipeline NL→SQL dan semantic search schema.\n\nSemua request berjalan **synchronous** (blocking hingga selesai, ~30–120 detik).\n\n### Header Opsional\n| Header | Deskripsi |\n|--------|----------|\n| `X-Request-ID` | ID request untuk tracking (12-char hex). Jika tidak diberikan, server generate otomatis. |\n\n### Response Codes\n| `response_code` | Arti |\n|----------------|------|\n| `succeeded` | Semua stage berhasil |\n| `partial` | Plan berhasil tapi SQL writer gagal |\n| `planner_error` | Planner agent gagal |\n| `sql_writer_error` | SQL writer agent gagal |\n| `retrieval_error` | Retrieval gagal (Postgres/embedding down) |\n| `upstream_timeout` | Stage timeout |\n| `job_timeout` | Wall-clock cap (240s) terlampaui |\n| `upstream_rate_limited` | Bedrock rate limit |\n| `upstream_auth_error` | OIDC/STS auth gagal |\n| `dependency_unavailable` | Service dependency down |",
+      "item": [
+        {
+          "name": "Generate SQL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "req-{{$randomAlphaNumeric}}",
+                "description": "Opsional. ID unik untuk tracking request.",
+                "disabled": true
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"goal\": \"Tampilkan total penjualan per produk bulan lalu, urutkan dari yang terbesar\",\n  \"k\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/v1/generate-sql",
+              "host": ["{{base_url}}"],
+              "path": ["v1", "generate-sql"]
+            },
+            "description": "Menghasilkan query SQL dari deskripsi natural language.\n\n### Pipeline Stages\n1. **Retrieval** (timeout 45s, 2 retries) — semantic + sparse search atas schema\n2. **Plan** (timeout 150s, 2 retries) — agentic planner menentukan strategi retrieval *(CRITICAL)*\n3. **SQL** (timeout 150s, 2 retries) — SQL writer agent menghasilkan query *(non-critical, gagal → `partial`)*\n4. **Validate** — sqlglot syntax check\n\n### Request Body\n| Field | Tipe | Wajib | Default | Deskripsi |\n|-------|------|-------|---------|----------|\n| `goal` | string | Ya | — | Permintaan data dalam bahasa natural (3–4000 karakter) |\n| `k` | integer | Tidak | 10 | Jumlah konteks schema yang diambil (1–20) |\n\n### Response\n`result` berisi string SQL query yang dihasilkan."
+          },
+          "response": [
+            {
+              "name": "200 OK — Succeeded",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" },
+                { "key": "X-Request-ID", "value": "a1b2c3d4e5f6" }
+              ],
+              "body": "{\n  \"status_code\": 200,\n  \"response_code\": \"succeeded\",\n  \"error_message\": null,\n  \"data\": {\n    \"request_id\": \"a1b2c3d4e5f6\",\n    \"started_at\": \"2026-09-11T10:30:00+07:00\",\n    \"finished_at\": \"2026-09-11T10:30:45+07:00\",\n    \"result\": \"SELECT p.product_name, SUM(s.amount) AS total_sales\\nFROM sales s\\nJOIN products p ON s.product_id = p.id\\nWHERE s.sale_date >= DATE_TRUNC('month', NOW() - INTERVAL '1 month')\\n  AND s.sale_date < DATE_TRUNC('month', NOW())\\nGROUP BY p.product_name\\nORDER BY total_sales DESC;\"\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "200 OK — Partial (SQL writer gagal)",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" },
+                { "key": "X-Request-ID", "value": "a1b2c3d4e5f6" }
+              ],
+              "body": "{\n  \"status_code\": 200,\n  \"response_code\": \"partial\",\n  \"error_message\": \"SQL writer agent failed after retries\",\n  \"data\": {\n    \"request_id\": \"a1b2c3d4e5f6\",\n    \"started_at\": \"2026-09-11T10:30:00+07:00\",\n    \"finished_at\": \"2026-09-11T10:31:10+07:00\",\n    \"result\": null\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "400 Bad Request — Goal kosong",
+              "status": "Bad Request",
+              "code": 400,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status_code\": 400,\n  \"response_code\": \"bad_request\",\n  \"error_message\": \"goal must not be empty\",\n  \"data\": null\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "422 Unprocessable Entity — Validasi gagal",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status_code\": 422,\n  \"response_code\": \"validation_error\",\n  \"error_message\": \"Request validation failed\",\n  \"data\": null\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "502 Bad Gateway — Planner error",
+              "status": "Bad Gateway",
+              "code": 502,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status_code\": 502,\n  \"response_code\": \"planner_error\",\n  \"error_message\": \"Planner agent failed after 2 retries\",\n  \"data\": {\n    \"request_id\": \"a1b2c3d4e5f6\",\n    \"started_at\": \"2026-09-11T10:30:00+07:00\",\n    \"finished_at\": \"2026-09-11T10:32:30+07:00\",\n    \"result\": null\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "503 Service Unavailable — Dependency down",
+              "status": "Service Unavailable",
+              "code": 503,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status_code\": 503,\n  \"response_code\": \"dependency_unavailable\",\n  \"error_message\": \"Service resources unavailable\",\n  \"data\": null\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "504 Gateway Timeout — Job timeout",
+              "status": "Gateway Timeout",
+              "code": 504,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status_code\": 504,\n  \"response_code\": \"job_timeout\",\n  \"error_message\": \"Request exceeded wall-clock cap of 240s\",\n  \"data\": {\n    \"request_id\": \"a1b2c3d4e5f6\",\n    \"started_at\": \"2026-09-11T10:30:00+07:00\",\n    \"finished_at\": \"2026-09-11T10:34:00+07:00\",\n    \"result\": null\n  }\n}",
+              "_postman_previewlanguage": "json"
+            }
+          ]
+        },
+        {
+          "name": "Search Tables",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "req-{{$randomAlphaNumeric}}",
+                "description": "Opsional. ID unik untuk tracking request.",
+                "disabled": true
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"tabel yang menyimpan data transaksi penjualan\",\n  \"k\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/v1/search-tables",
+              "host": ["{{base_url}}"],
+              "path": ["v1", "search-tables"]
+            },
+            "description": "Semantic search untuk menemukan tabel yang relevan dengan query.\n\nJika embedding service unavailable, fallback ke sparse (BM25) search otomatis.\n\n### Request Body\n| Field | Tipe | Wajib | Default | Deskripsi |\n|-------|------|-------|---------|----------|\n| `query` | string | Ya | — | Kueri pencarian semantik (2–2000 karakter) |\n| `k` | integer | Tidak | 10 | Jumlah tabel teratas yang dikembalikan (1–50) |\n\n### Response\n`result` berisi array nama tabel yang relevan."
+          },
+          "response": [
+            {
+              "name": "200 OK — Succeeded",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" },
+                { "key": "X-Request-ID", "value": "b2c3d4e5f6a7" }
+              ],
+              "body": "{\n  \"status_code\": 200,\n  \"response_code\": \"succeeded\",\n  \"error_message\": null,\n  \"data\": {\n    \"request_id\": \"b2c3d4e5f6a7\",\n    \"started_at\": \"2026-09-11T10:35:00+07:00\",\n    \"finished_at\": \"2026-09-11T10:35:02+07:00\",\n    \"result\": [\n      \"public.sales\",\n      \"public.transactions\",\n      \"public.orders\",\n      \"public.order_items\",\n      \"public.invoices\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "503 Service Unavailable — Dependency down",
+              "status": "Service Unavailable",
+              "code": 503,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status_code\": 503,\n  \"response_code\": \"dependency_unavailable\",\n  \"error_message\": \"Service resources unavailable\",\n  \"data\": null\n}",
+              "_postman_previewlanguage": "json"
+            }
+          ]
+        },
+        {
+          "name": "Search Columns",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Request-ID",
+                "value": "req-{{$randomAlphaNumeric}}",
+                "description": "Opsional. ID unik untuk tracking request.",
+                "disabled": true
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"kolom yang menyimpan tanggal transaksi\",\n  \"k\": 10,\n  \"table_name\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/v1/search-columns",
+              "host": ["{{base_url}}"],
+              "path": ["v1", "search-columns"]
+            },
+            "description": "Semantic search untuk menemukan kolom yang relevan dengan query. Bisa difilter ke satu tabel tertentu.\n\nJika embedding service unavailable, fallback ke sparse (BM25) search otomatis.\n\n### Request Body\n| Field | Tipe | Wajib | Default | Deskripsi |\n|-------|------|-------|---------|----------|\n| `query` | string | Ya | — | Kueri pencarian semantik (2–2000 karakter) |\n| `k` | integer | Tidak | 10 | Jumlah kolom teratas yang dikembalikan (1–100) |\n| `table_name` | string\\|null | Tidak | null | Filter pencarian ke satu tabel saja (format: `schema.table` atau `table`) |\n\n### Response\n`result` berisi array nama kolom dalam format `schema.table.column`."
+          },
+          "response": [
+            {
+              "name": "200 OK — Semua kolom",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" },
+                { "key": "X-Request-ID", "value": "c3d4e5f6a7b8" }
+              ],
+              "body": "{\n  \"status_code\": 200,\n  \"response_code\": \"succeeded\",\n  \"error_message\": null,\n  \"data\": {\n    \"request_id\": \"c3d4e5f6a7b8\",\n    \"started_at\": \"2026-09-11T10:36:00+07:00\",\n    \"finished_at\": \"2026-09-11T10:36:01+07:00\",\n    \"result\": [\n      \"public.sales.sale_date\",\n      \"public.transactions.transaction_date\",\n      \"public.orders.created_at\",\n      \"public.invoices.invoice_date\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "200 OK — Filter per tabel",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" },
+                { "key": "X-Request-ID", "value": "c3d4e5f6a7b8" }
+              ],
+              "body": "{\n  \"status_code\": 200,\n  \"response_code\": \"succeeded\",\n  \"error_message\": null,\n  \"data\": {\n    \"request_id\": \"c3d4e5f6a7b8\",\n    \"started_at\": \"2026-09-11T10:37:00+07:00\",\n    \"finished_at\": \"2026-09-11T10:37:01+07:00\",\n    \"result\": [\n      \"public.sales.sale_date\",\n      \"public.sales.updated_at\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json"
+            },
+            {
+              "name": "503 Service Unavailable — Dependency down",
+              "status": "Service Unavailable",
+              "code": 503,
+              "header": [
+                { "key": "Content-Type", "value": "application/json" }
+              ],
+              "body": "{\n  \"status_code\": 503,\n  \"response_code\": \"dependency_unavailable\",\n  \"error_message\": \"Service resources unavailable\",\n  \"data\": null\n}",
+              "_postman_previewlanguage": "json"
+            }
+          ]
+        },
+        {
+          "name": "Search Columns (dengan filter tabel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"kolom yang menyimpan tanggal transaksi\",\n  \"k\": 10,\n  \"table_name\": \"public.sales\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/v1/search-columns",
+              "host": ["{{base_url}}"],
+              "path": ["v1", "search-columns"]
+            },
+            "description": "Contoh pencarian kolom yang difilter ke tabel `public.sales` saja.\n\nGunakan `table_name` untuk mempersempit pencarian ke satu tabel spesifik."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

@@ -8,3 +8,10 @@ planner_eval/
 retrieval_eval/
 test_data/
 dumps/
+
+public_schema.dump
+
+# local env files (secrets / real hosts) -- keep only the example tracked
+.env.*
+!.env.example
+bedrock.env.env
