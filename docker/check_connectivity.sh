@@ -16,6 +16,8 @@ PG_SSLMODE=$(getv PG_SSLMODE)
 EMBED_URL=$(getv EMBED_URL);   EMBED_TOKEN=$(getv EMBED_TOKEN)
 EMBED_MODEL=$(getv EMBED_MODEL); EMBED_MODEL=${EMBED_MODEL:-BAAI/bge-m3}
 
+RESTORE_IMG="planner-db-restore:${TAG:-latest}"   # sama dengan docker/run.sh
+
 fail=0
 ok()   { echo "  [OK]   $*"; }
 bad()  { echo "  [FAIL] $*"; fail=1; }
@@ -32,9 +34,9 @@ else
     q="SELECT 1"
     if command -v psql >/dev/null 2>&1; then
       runner=(psql)
-    elif docker image inspect planner-db-restore >/dev/null 2>&1; then
+    elif docker image inspect "$RESTORE_IMG" >/dev/null 2>&1; then
       runner=(docker run --rm --network host -e PGPASSWORD -e PGCONNECT_TIMEOUT
-              -e PGSSLMODE --entrypoint psql planner-db-restore)
+              -e PGSSLMODE --entrypoint psql "$RESTORE_IMG")
     else
       runner=()
     fi
