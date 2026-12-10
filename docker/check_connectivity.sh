@@ -16,7 +16,7 @@ PG_SSLMODE=$(getv PG_SSLMODE)
 EMBED_URL=$(getv EMBED_URL);   EMBED_TOKEN=$(getv EMBED_TOKEN)
 EMBED_MODEL=$(getv EMBED_MODEL); EMBED_MODEL=${EMBED_MODEL:-BAAI/bge-m3}
 
-RESTORE_IMG="planner-db-restore:${TAG:-latest}"   # sama dengan docker/run.sh
+RESTORE_IMG="etutor-mage-db-restore:${TAG:-latest}"   # sama dengan docker/run.sh
 
 fail=0
 ok()   { echo "  [OK]   $*"; }
@@ -48,7 +48,7 @@ else
         bad "login/query gagal: $(echo "$out" | head -n1)"
       fi
     else
-      skip "psql / image planner-db-restore tidak ada -> hanya cek TCP (login tidak diuji)"
+      skip "psql / image etutor-mage-db-restore tidak ada -> hanya cek TCP (login tidak diuji)"
     fi
   else
     bad "TCP $PG_HOST:$PG_PORT tidak terjangkau (cek VPC/firewall/IP)"

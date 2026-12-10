@@ -4,7 +4,7 @@ Alur: **VM dev** build image → `docker save` → **scp** ke **VM prod** → `d
 
 Dua image (satu file tarball):
 - `e-tutor-mage-search` — service (container `e-Tutor-mage-search`, port `8061`)
-- `planner-db-restore` — job sekali jalan: `pg_restore` dump ke Postgres, lalu selesai (dump sudah ada di dalam image)
+- `etutor-mage-db-restore` — job sekali jalan: `pg_restore` dump ke Postgres, lalu selesai (dump sudah ada di dalam image)
 
 Semua container memakai `--network host`, jadi tidak ada docker network baru yang dibuat di VM.
 `.env` tidak ada di dalam image; file itu disuntikkan saat container dijalankan (`--env-file`).
@@ -59,7 +59,8 @@ Variabel yang **wajib diisi** (sisanya boleh dibiarkan default):
 | Variabel | Isi |
 |---|---|
 | `PG_HOST` | private IP / host Postgres |
-| `PG_PORT`, `PG_DBNAME`, `PG_USER` | sesuai instance Postgres |
+| `PG_PORT`, `PG_USER` | sesuai instance Postgres |
+| `PG_DBNAME` | `datamart_exploration` (database harus **sudah ada**; restore tidak membuatnya) |
 | `PG_PASSWORD` | password user Postgres |
 | `PG_SSLMODE` | kosong, atau `require` / `verify-ca` bila instance mewajibkan SSL |
 | `EMBED_URL` | URL embedding service, mis. `http://<host>:8080/v1/embeddings` |
@@ -75,7 +76,7 @@ tanpa komentar di akhir baris. `.env` tidak masuk ke image dan tidak ikut git.
 ```bash
 export TAG=<versi>                                    # sama dengan yang dipakai di VM dev
 docker/run.sh load dist/e-tutor-mage-search_${TAG}.tar.gz
-docker images | grep -E "e-tutor-mage-search|planner-db-restore"
+docker images | grep -E "e-tutor-mage-search|etutor-mage-db-restore"
 ```
 Perintah `load` memeriksa checksum `.sha256` (bila ada di folder yang sama) sebelum memuat image.
 
@@ -86,7 +87,7 @@ docker/check_connectivity.sh            # membaca api/.env
 ```
 Script mengecek berdasarkan `.env` (Azure/AWS tidak dicek):
 - **Postgres**: koneksi TCP ke `PG_HOST:PG_PORT`, lalu login + `SELECT 1`. Login diuji memakai `psql`
-  bila ada di VM, atau memakai image `planner-db-restore` yang sudah di-load di langkah 2
+  bila ada di VM, atau memakai image `etutor-mage-db-restore` yang sudah di-load di langkah 2
   (`TAG` harus masih ter-export di sesi yang sama).
 - **Embedding**: `POST EMBED_URL` dengan `EMBED_TOKEN`, harus HTTP 200 dan mengembalikan vektor.
 
@@ -100,8 +101,10 @@ docker/run.sh restore
 Menjalankan `pg_restore --clean` ke Postgres di `.env`, lalu container berhenti sendiri.
 Perintah yang dijalankan skrip:
 ```bash
-docker run --rm --network host --env-file api/.env planner-db-restore:$TAG
+docker run --rm --network host --env-file api/.env etutor-mage-db-restore:$TAG
 ```
+Dump (asalnya dari database `postgres`) di-restore ke database `PG_DBNAME` (`datamart_exploration`), schema `public`.
+Ekstensi `vector` (pgvector) harus sudah aktif di database itu (`CREATE EXTENSION vector;`), karena tidak ikut di dump.
 Tabel yang ada akan di-drop dan dibuat ulang. Jalankan lagi hanya bila data perlu di-restore ulang.
 
 ### 5. Jalankan service
@@ -146,7 +149,7 @@ docker/run.sh up        # jalankan lagi (setelah down)
    Restore tidak perlu diulang kecuali dump berubah.
 
 Rollback: image versi lama masih ada di VM prod, cukup `export TAG=<versi-lama>`, `docker/run.sh down`, `docker/run.sh up`.
-Hapus image lama bila disk perlu: `docker rmi e-tutor-mage-search:<versi-lama> planner-db-restore:<versi-lama>`.
+Hapus image lama bila disk perlu: `docker rmi e-tutor-mage-search:<versi-lama> etutor-mage-db-restore:<versi-lama>`.
 
 ## Troubleshooting singkat
 | Gejala | Penyebab umum |

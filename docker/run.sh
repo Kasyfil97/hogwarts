@@ -7,7 +7,7 @@
 #   (transfer):       scp dist/*.tar.gz* user@prod:<dir>
 #   PROD (VM):        docker/run.sh load <file> | restore | up | down | logs
 #
-# Images:  e-tutor-mage-search:$TAG  (service)   planner-db-restore:$TAG  (pg_restore job)
+# Images:  e-tutor-mage-search:$TAG  (service)   etutor-mage-db-restore:$TAG  (pg_restore job)
 #   TAG       image tag (default: latest)
 #   ENV_FILE  env file injected into containers (default: api/.env)
 #   PORT      service port (default: 8061)
@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 ENV_FILE="${ENV_FILE:-api/.env}"
 TAG="${TAG:-latest}"
 API_IMG="e-tutor-mage-search:$TAG"
-RESTORE_IMG="planner-db-restore:$TAG"
+RESTORE_IMG="etutor-mage-db-restore:$TAG"
 NAME=e-Tutor-mage-search
 
 case "${1:-}" in
